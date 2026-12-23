@@ -2,17 +2,49 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 #define CYAML_MAX_DEPTH 64
 #define CYAML_INIT_KEYS 64
+#define CYAML_INIT_BUCKETS 128
 
 typedef struct {
     int indent;
     int key_count;
     int key_cap;
     char **keys;
+    int bucket_cap;
+    int *buckets; /* index into keys[], -1 = empty */
 } cyaml_frame;
+
+static uint64_t cyaml_hash_bytes(const char *s, size_t len) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (unsigned char)s[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static int frame_rehash(cyaml_frame *f, int new_bucket_cap) {
+    int *nb = (int *)malloc((size_t)new_bucket_cap * sizeof(int));
+    if (!nb) return 0;
+    for (int i = 0; i < new_bucket_cap; i++) nb[i] = -1;
+    uint64_t mask = (uint64_t)(new_bucket_cap - 1);
+    for (int i = 0; i < f->key_count; i++) {
+        size_t klen = strlen(f->keys[i]);
+        uint64_t slot = cyaml_hash_bytes(f->keys[i], klen) & mask;
+        while (nb[slot] != -1) {
+            slot = (slot + 1) & mask;
+        }
+        nb[slot] = i;
+    }
+    free(f->buckets);
+    f->buckets = nb;
+    f->bucket_cap = new_bucket_cap;
+    return 1;
+}
 
 static void set_err(cyaml_diag *d, int line, int col, const char *msg) {
     d->ok = 0;
@@ -27,19 +59,30 @@ static void free_frames(cyaml_frame *frames, int depth) {
             free(frames[i].keys[k]);
         }
         free(frames[i].keys);
+        free(frames[i].buckets);
         frames[i].keys = NULL;
+        frames[i].buckets = NULL;
         frames[i].key_count = 0;
         frames[i].key_cap = 0;
+        frames[i].bucket_cap = 0;
     }
 }
 
 static int frame_has_key(const cyaml_frame *f, const char *key, size_t klen) {
-    for (int i = 0; i < f->key_count; i++) {
-        if (strlen(f->keys[i]) == klen && strncmp(f->keys[i], key, klen) == 0) {
+    if (!f->buckets || f->bucket_cap <= 0 || f->key_count == 0) return 0;
+    uint64_t mask = (uint64_t)(f->bucket_cap - 1);
+    uint64_t slot = cyaml_hash_bytes(key, klen) & mask;
+    for (;;) {
+        int idx = f->buckets[slot];
+        if (idx == -1) return 0;
+        if (idx < 0 || idx >= f->key_count) return 0;
+        const char *existing = f->keys[idx];
+        if (!existing) { slot = (slot + 1) & mask; continue; }
+        if (strlen(existing) == klen && memcmp(existing, key, klen) == 0) {
             return 1;
         }
+        slot = (slot + 1) & mask;
     }
-    return 0;
 }
 
 static int frame_add_key(cyaml_frame *f, const char *key, size_t klen) {
@@ -50,11 +93,26 @@ static int frame_add_key(cyaml_frame *f, const char *key, size_t klen) {
         f->keys = next;
         f->key_cap = next_cap;
     }
+    int need_buckets = (f->key_count + 1) * 10 >= f->bucket_cap * 7;
+    if (!f->buckets || need_buckets) {
+        int next_bcap = f->bucket_cap ? f->bucket_cap * 2 : CYAML_INIT_BUCKETS;
+        while ((f->key_count + 1) * 10 >= next_bcap * 7) next_bcap *= 2;
+        if (!frame_rehash(f, next_bcap)) return 0;
+    }
     char *copy = (char *)malloc(klen + 1);
     if (!copy) return 0;
     memcpy(copy, key, klen);
     copy[klen] = '\0';
-    f->keys[f->key_count++] = copy;
+    int idx = f->key_count;
+    f->keys[idx] = copy;
+    f->key_count++;
+
+    uint64_t mask = (uint64_t)(f->bucket_cap - 1);
+    uint64_t slot = cyaml_hash_bytes(key, klen) & mask;
+    while (f->buckets[slot] != -1) {
+        slot = (slot + 1) & mask;
+    }
+    f->buckets[slot] = idx;
     return 1;
 }
 
@@ -114,6 +172,9 @@ cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
                 free(frames[depth].keys[k]);
                 frames[depth].keys[k] = NULL;
             }
+            free(frames[depth].buckets);
+            frames[depth].buckets = NULL;
+            frames[depth].bucket_cap = 0;
             frames[depth].key_count = 0;
             depth--;
         }

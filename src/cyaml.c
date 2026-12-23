@@ -116,6 +116,8 @@ static int frame_add_key(cyaml_frame *f, const char *key, size_t klen) {
     return 1;
 }
 
+
+
 cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
     cyaml_diag diag;
     memset(&diag, 0, sizeof(diag));

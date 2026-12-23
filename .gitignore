@@ -4,3 +4,6 @@ cyaml
 cyaml_asan
 test_yaml
 test_yaml_asan
+test_multiline_dup
+test_stress
+*_asan

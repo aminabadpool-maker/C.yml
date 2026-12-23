@@ -118,6 +118,60 @@ static int frame_add_key(cyaml_frame *f, const char *key, size_t klen) {
 
 
 
+static int cyaml_scan_quoted_span(const char *buf, size_t len, size_t *pos,
+                                  char quote, int *line_no) {
+    size_t start = *pos;
+    size_t kpos = start;
+    while (kpos < len) {
+        const char *hit = (const char *)memchr(buf + kpos, quote, len - kpos);
+        if (!hit) {
+            const char *q = buf + kpos;
+            const char *end = buf + len;
+            while (q < end) {
+                const char *nl = (const char *)memchr(q, '\n', (size_t)(end - q));
+                if (!nl) break;
+                (*line_no)++;
+                q = nl + 1;
+            }
+            *pos = len;
+            return 0;
+        }
+
+        size_t hit_idx = (size_t)(hit - buf);
+        const char *q = buf + kpos;
+        const char *end = buf + hit_idx;
+        while (q < end) {
+            const char *nl = (const char *)memchr(q, '\n', (size_t)(end - q));
+            if (!nl) break;
+            (*line_no)++;
+            q = nl + 1;
+        }
+
+        if (quote == '"') {
+            size_t bs = 0;
+            size_t k = hit_idx;
+            while (k > start && buf[k - 1] == '\\') {
+                bs++;
+                k--;
+            }
+            kpos = hit_idx + 1;
+            if ((bs & 1u) == 0) {
+                *pos = kpos;
+                return 1;
+            }
+        } else {
+            if (hit_idx + 1 < len && buf[hit_idx + 1] == '\'') {
+                kpos = hit_idx + 2;
+                continue;
+            }
+            *pos = hit_idx + 1;
+            return 1;
+        }
+    }
+    *pos = len;
+    return 0;
+}
+
 cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
     cyaml_diag diag;
     memset(&diag, 0, sizeof(diag));
@@ -240,6 +294,46 @@ cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
                     quote = 0;
                 }
             }
+        }
+        if (opts.allow_multiline_quotes && quote != 0 && i < len) {
+            if (opts.check_duplicates && buf[p] != '-') {
+                size_t kstart = p;
+                size_t kend = p;
+                while (kend < trim_end && buf[kend] != ':' && buf[kend] != '\n') kend++;
+                if (kend < trim_end && buf[kend] == ':') {
+                    size_t klen = kend - kstart;
+                    while (klen > 0 && (buf[kstart + klen - 1] == ' ' || buf[kstart + klen - 1] == '\t')) {
+                        klen--;
+                    }
+                    if (klen > 0) {
+                        if (frame_has_key(&frames[depth], buf + kstart, klen)) {
+                            set_err(&diag, line_no, (int)(kstart - line_start + 1), "duplicate key");
+                            free_frames(frames, depth);
+                            return diag;
+                        }
+                        if (!frame_add_key(&frames[depth], buf + kstart, klen)) {
+                            set_err(&diag, line_no, 1, "out of memory");
+                            free_frames(frames, depth);
+                            return diag;
+                        }
+                    }
+                }
+            }
+            size_t qpos = i;
+            int qline = line_no + 1;
+            if (cyaml_scan_quoted_span(buf, len, &qpos, quote, &qline)) {
+                size_t next_nl = qpos;
+                while (next_nl < len && buf[next_nl] != '\n') next_nl++;
+                if (next_nl < len && buf[next_nl] == '\n') {
+                    next_nl++;
+                    qline++;
+                }
+                quote = 0;
+                line_no = qline;
+                i = next_nl;
+                continue;
+            }
+            line_no = qline;
         }
         if (quote != 0) {
             set_err(&diag, line_no, (int)(trim_end - line_start + 1), "unterminated quote");

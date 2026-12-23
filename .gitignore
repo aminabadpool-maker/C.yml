@@ -1,0 +1,6 @@
+*.o
+*.a
+cyaml
+cyaml_asan
+test_yaml
+test_yaml_asan

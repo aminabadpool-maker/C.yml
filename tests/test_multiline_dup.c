@@ -1,5 +1,6 @@
 #include "cyaml.h"
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
 int main(void) {
@@ -26,6 +27,28 @@ int main(void) {
     assert(d_dup.ok == 0);
     assert(d_dup.line == 4);
     assert(strcmp(d_dup.message, "duplicate key") == 0);
+
+        /* CRLF + escaped quote/backslash inside multiline value, then duplicate key */
+    {
+        const char *doc =
+            "k: \"line1\r\n"
+            "k: still_inside\r\n"
+            "escaped \\\" quote\r\n"
+            "trailing \\\\\r\n"
+            "\"\r\n"
+            "k: \"dup\"\r\n";
+        cyaml_opts opts;
+        memset(&opts, 0, sizeof(opts));
+        opts.allow_multiline_quotes = 1;
+        opts.check_duplicates = 1;
+
+        cyaml_diag diag = cyaml_lint_buf(doc, strlen(doc), opts);
+        if (diag.ok || diag.line != 6) {
+            fprintf(stderr, "expected dup on line 6, got ok=%d line=%d col=%d\n",
+                    diag.ok, diag.line, diag.col);
+            return 1;
+        }
+    }
 
     return 0;
 }

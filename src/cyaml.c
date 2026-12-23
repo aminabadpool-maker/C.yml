@@ -199,6 +199,25 @@ cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
         char quote = 0;
         int escaped = 0;
         for (size_t q = p; q < trim_end; q++) {
+            if (quote == '"' && !escaped) {
+                const char *hit_q = (const char *)memchr(buf + q, '"', trim_end - q);
+                const char *hit_b = (const char *)memchr(buf + q, '\\', trim_end - q);
+                const char *nxt = hit_q;
+                if (hit_b && (!nxt || hit_b < nxt)) nxt = hit_b;
+                if (!nxt) {
+                    q = trim_end;
+                    break;
+                }
+                q = (size_t)(nxt - buf);
+            } else if (quote == '\'') {
+                const char *hit_s = (const char *)memchr(buf + q, '\'', trim_end - q);
+                if (!hit_s) {
+                    q = trim_end;
+                    break;
+                }
+                q = (size_t)(hit_s - buf);
+            }
+
             char c = buf[q];
             if (quote == 0) {
                 if (c == '#') break;
@@ -215,12 +234,10 @@ cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
                     quote = 0;
                 }
             } else if (quote == '\'') {
-                if (c == '\'') {
-                    if (q + 1 < trim_end && buf[q + 1] == '\'') {
-                        q++;
-                    } else {
-                        quote = 0;
-                    }
+                if (q + 1 < trim_end && buf[q + 1] == '\'') {
+                    q++;
+                } else {
+                    quote = 0;
                 }
             }
         }

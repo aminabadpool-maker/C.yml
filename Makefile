@@ -9,7 +9,7 @@ TEST_BIN := test_yaml
 DUP_BIN := test_multiline_dup
 STRESS_BIN := test_stress
 
-.PHONY: all test stress asan clean
+.PHONY: mega-stress all test stress asan clean
 
 all: $(CLI_BIN) libcyaml.a
 
@@ -53,3 +53,11 @@ asan:
 clean:
 	rm -f $(LIB_OBJ) libcyaml.a $(CLI_BIN) $(TEST_BIN) $(DUP_BIN) $(STRESS_BIN) \
 		$(TEST_BIN)_asan $(DUP_BIN)_asan $(STRESS_BIN)_asan $(CLI_BIN)_asan
+
+mega-stress:
+	@mkdir -p "$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}"
+	$(CC) $(CFLAGS) tests/test_mega_stress.c src/cyaml.c -o "$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}/test_mega_stress"
+	"$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}/test_mega_stress"
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer tests/test_mega_stress.c src/cyaml.c -o "$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}/test_mega_stress_asan"
+	ASAN_OPTIONS=detect_leaks=0 "$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}/test_mega_stress_asan"
+	@rm -f "$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}/test_mega_stress" "$${TMPDIR_BIN:-$${PREFIX:-$$HOME}/tmp}/test_mega_stress_asan"

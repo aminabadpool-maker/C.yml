@@ -199,6 +199,13 @@ cyaml_diag cyaml_lint_buf(const char *buf, size_t len, cyaml_opts opts) {
         size_t trim_end = line_end;
         if (trim_end > line_start && buf[trim_end - 1] == '\r') trim_end--;
 
+        const char *nul_pos = (const char *)memchr(buf + line_start, '\0', trim_end - line_start);
+        if (nul_pos) {
+            set_err(&diag, line_no, (int)((size_t)(nul_pos - (buf + line_start)) + 1), "embedded NUL byte");
+            free_frames(frames, depth);
+            return diag;
+        }
+
         size_t p = line_start;
         int indent = 0;
         while (p < trim_end && (buf[p] == ' ' || buf[p] == '\t')) {

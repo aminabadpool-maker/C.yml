@@ -5,12 +5,13 @@
 #include <string.h>
 
 #define CYAML_MAX_DEPTH 64
-#define CYAML_MAX_KEYS  256
+#define CYAML_INIT_KEYS 64
 
 typedef struct {
     int indent;
     int key_count;
-    char *keys[CYAML_MAX_KEYS];
+    int key_cap;
+    char **keys;
 } cyaml_frame;
 
 static void set_err(cyaml_diag *d, int line, int col, const char *msg) {
@@ -24,9 +25,11 @@ static void free_frames(cyaml_frame *frames, int depth) {
     for (int i = 0; i <= depth && i < CYAML_MAX_DEPTH; i++) {
         for (int k = 0; k < frames[i].key_count; k++) {
             free(frames[i].keys[k]);
-            frames[i].keys[k] = NULL;
         }
+        free(frames[i].keys);
+        frames[i].keys = NULL;
         frames[i].key_count = 0;
+        frames[i].key_cap = 0;
     }
 }
 
@@ -40,7 +43,13 @@ static int frame_has_key(const cyaml_frame *f, const char *key, size_t klen) {
 }
 
 static int frame_add_key(cyaml_frame *f, const char *key, size_t klen) {
-    if (f->key_count >= CYAML_MAX_KEYS) return 0;
+    if (f->key_count >= f->key_cap) {
+        int next_cap = f->key_cap ? f->key_cap * 2 : CYAML_INIT_KEYS;
+        char **next = (char **)realloc(f->keys, (size_t)next_cap * sizeof(char *));
+        if (!next) return 0;
+        f->keys = next;
+        f->key_cap = next_cap;
+    }
     char *copy = (char *)malloc(klen + 1);
     if (!copy) return 0;
     memcpy(copy, key, klen);

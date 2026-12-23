@@ -37,7 +37,7 @@ asan:
 	./test_multiline_dup_asan
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) src/cli.c src/cyaml.c -o $(CLI_BIN)_asan
 	printf 'a: 1\n' | ./$(CLI_BIN)_asan -
-	rm -f $(TEST_BIN)_asan $(CLI_BIN)_asan
+	rm -f $(TEST_BIN)_asan $(CLI_BIN)_asan test_multiline_dup_asan
 
 clean:
 	rm -f $(LIB_OBJ) libcyaml.a $(CLI_BIN) $(TEST_BIN) test_multiline_dup $(TEST_BIN)_asan $(CLI_BIN)_asan test_multiline_dup_asan
